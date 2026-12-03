@@ -1,0 +1,40 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.3
+    env:
+      GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/vortex-debug.keystore
+      GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+      GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create debug keystore
+        run: |
+          keytool -genkeypair -v -keystore /tmp/vortex-debug.keystore \
+            -storepass android -alias androiddebugkey -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Import project (builds script class cache)
+        run: godot --headless --editor --quit || true
+
+      - name: Export debug APK
+        run: |
+          mkdir -p build
+          godot --headless --verbose --export-debug "Android" build/VortexRacing-debug.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VortexRacing-debug-apk
+          path: build/*.apk
+
