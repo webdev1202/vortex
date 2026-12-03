@@ -1,0 +1,62 @@
+
+name: Vortex Racing Android Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    container:
+      image: barichello/godot-ci:4.3
+
+    env:
+      HOME: /tmp/godot-home
+      XDG_CONFIG_HOME: /tmp/godot-home/.config
+      GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/vortex-debug.keystore
+      GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+      GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Prepare Godot directories
+        run: |
+          mkdir -p "$HOME/.config/godot"
+          mkdir -p .godot/editor
+          mkdir -p build
+          chmod -R u+rwX .godot
+
+      - name: Create debug keystore
+        run: |
+          keytool -genkeypair -v \
+            -keystore /tmp/vortex-debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Vortex Racing,O=Vayora,C=IN"
+
+      - name: Import Godot project
+        run: |
+          godot --headless --editor --path . --quit
+
+      - name: Build Android APK
+        run: |
+          godot --headless --verbose --path . \
+            --export-debug "Android" \
+            build/VortexRacing-debug.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vortex-Racing-Android-APK
+          path: build/VortexRacing-debug.apk
+          if-no-files-found: error
