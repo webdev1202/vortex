@@ -1,0 +1,110 @@
+name: Android build
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: "4.3"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      # Phone-friendly bootstrap: upload VortexRacing.zip to the repo root once;
+      # this step unpacks it and commits the project files.
+      - name: Unpack uploaded zip (first run only)
+        run: |
+          if [ -f VortexRacing.zip ] && [ ! -f project.godot ]; then
+            unzip -oq VortexRacing.zip -d /tmp/unz
+            cp -r /tmp/unz/VortexRacing/. .
+            rm -f VortexRacing.zip
+            git config user.name "github-actions"
+            git config user.email "actions@github.com"
+            git add -A
+            git commit -m "Add VORTEX RACING project" || true
+            git push || echo "Could not push the unpacked files (non-fatal, build continues)."
+          fi
+          if [ ! -f project.godot ]; then
+            echo "::warning::No project.godot found. Upload VortexRacing.zip to the repo root, then run this workflow again."
+            echo "SKIP=1" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/setup-java@v5
+        if: env.SKIP != '1'
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Godot and export templates
+        if: env.SKIP != '1'
+        run: |
+          BASE=https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable
+          curl -fL --retry 3 -o godot.zip "$BASE/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          curl -fL --retry 3 -o templates.tpz "$BASE/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          unzip -q godot.zip
+          sudo mv "Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
+          mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          unzip -q templates.tpz 'templates/android*' templates/version.txt -d /tmp/tpl
+          mv /tmp/tpl/templates/* "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"
+          rm -f godot.zip templates.tpz
+          godot --version
+
+      - name: Android build tools and debug keystore
+        if: env.SKIP != '1'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq apksigner zipalign adb
+          SDK="$HOME/android-sdk"
+          mkdir -p "$SDK/platform-tools" "$SDK/build-tools/34.0.0" "$SDK/cmdline-tools/latest/bin"
+          ln -sf "$(command -v adb)" "$SDK/platform-tools/adb"
+          ln -sf "$(command -v apksigner)" "$SDK/build-tools/34.0.0/apksigner"
+          ln -sf "$(command -v zipalign)" "$SDK/build-tools/34.0.0/zipalign"
+          printf '#!/bin/sh\n' > "$SDK/cmdline-tools/latest/bin/sdkmanager"
+          chmod +x "$SDK/cmdline-tools/latest/bin/sdkmanager"
+          keytool -genkeypair -keystore "$HOME/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" > /dev/null
+          mkdir -p "$HOME/.config/godot"
+          {
+            echo '[gd_resource type="EditorSettings" format=3]'
+            echo ''
+            echo '[resource]'
+            echo "export/android/android_sdk_path = \"$SDK\""
+            echo "export/android/java_sdk_path = \"$JAVA_HOME\""
+            echo "export/android/debug_keystore = \"$HOME/debug.keystore\""
+            echo 'export/android/debug_keystore_user = "androiddebugkey"'
+            echo 'export/android/debug_keystore_pass = "android"'
+          } > "$HOME/.config/godot/editor_settings-${GODOT_VERSION}.tres"
+
+      - name: Import project
+        if: env.SKIP != '1'
+        run: godot --headless --path . --import || true
+
+      # Tests are informational: a failure here is shown but never blocks the APK.
+      - name: Run tests
+        if: env.SKIP != '1'
+        continue-on-error: true
+        run: |
+          godot --headless --path . -s res://tests/smoke_test.gd
+          godot --headless --path . -s res://tests/ui_test.gd
+
+      - name: Export debug APK
+        if: env.SKIP != '1'
+        run: |
+          mkdir -p build
+          godot --headless --path . --export-debug "Android" build/VortexRacing-debug.apk
+          test -s build/VortexRacing-debug.apk
+          ls -la build
+
+      - uses: actions/upload-artifact@v5
+        if: env.SKIP != '1'
+        with:
+          name: VortexRacing-debug-apk
+          path: build/VortexRacing-debug.apk
+          if-no-files-found: error
