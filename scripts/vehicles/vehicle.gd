@@ -50,16 +50,30 @@ var _smoke_l: CPUParticles3D
 var _smoke_r: CPUParticles3D
 var _flame: CPUParticles3D
 
-func setup(paint: Color, trk) -> void:
-	track = trk
+func apply_def(d: Dictionary) -> void:
+	max_speed = d["max_speed"]
+	accel = d["accel"]
+	turn_rate = d["turn"]
+	grip = d["grip"]
+	drift_grip = d["grip"] * 0.21
+	nitro_capacity = d["nitro"]
 	nitro = nitro_capacity
-	var visual := CarBuilder.build(paint)
+
+func setup(paint: Color, trk, def: Dictionary = {}) -> void:
+	track = trk
+	if not def.is_empty():
+		apply_def(def)
+	nitro = nitro_capacity
+	var visual := CarBuilder.build(paint, def.get("style", {}))
 	add_child(visual)
 	_body = visual.get_node("Body")
 	_wheels = visual.get_meta("wheels")
-	_smoke_l = _make_puff(Vector3(-1.0, 0.25, 1.4), Color(0.85, 0.85, 0.9), 0.9, 36, 1.0, 2.5, 1.6, 0.6)
-	_smoke_r = _make_puff(Vector3(1.0, 0.25, 1.4), Color(0.85, 0.85, 0.9), 0.9, 36, 1.0, 2.5, 1.6, 0.6)
-	_flame = _make_puff(Vector3(0, 0.55, 2.4), Color(0.35, 0.75, 1.0), 0.28, 40, 9.0, 13.0, 0.5, 0.0)
+	var rear_z: float = visual.get_meta("rear_z")
+	var wl: Vector3 = (_wheels[2] as Node3D).position
+	var wr: Vector3 = (_wheels[3] as Node3D).position
+	_smoke_l = _make_puff(Vector3(wl.x, 0.25, wl.z), Color(0.85, 0.85, 0.9), 0.9, 36, 1.0, 2.5, 1.6, 0.6)
+	_smoke_r = _make_puff(Vector3(wr.x, 0.25, wr.z), Color(0.85, 0.85, 0.9), 0.9, 36, 1.0, 2.5, 1.6, 0.6)
+	_flame = _make_puff(Vector3(0, 0.55, rear_z + 0.15), Color(0.35, 0.75, 1.0), 0.28, 40, 9.0, 13.0, 0.5, 0.0)
 	add_child(_smoke_l)
 	add_child(_smoke_r)
 	add_child(_flame)

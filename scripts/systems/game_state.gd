@@ -6,9 +6,10 @@ const SAVE_PATH := "user://vortex_save.cfg"
 
 var quality := 1        # 0 = Low, 1 = Medium, 2 = High
 var fps_cap := 60       # 30 or 60
-var best_time := 0.0    # best race time in seconds (0 = none yet)
-var car_color := Color(0.05, 0.55, 1.0)
-var total_laps := 3
+var best_times := {}    # track index -> best race time in seconds
+var selected_car := 0
+var selected_track := 0
+var difficulty := 1     # 0 = Easy, 1 = Medium, 2 = Hard
 
 func _ready() -> void:
 	load_data()
@@ -42,12 +43,16 @@ func toggle_fps() -> void:
 	save_data()
 
 ## Returns true when this is a new best time.
-func register_time(t: float) -> bool:
-	if best_time <= 0.0 or t < best_time:
-		best_time = t
+func register_time(track: int, t: float) -> bool:
+	var old: float = best_times.get(track, 0.0)
+	if old <= 0.0 or t < old:
+		best_times[track] = t
 		save_data()
 		return true
 	return false
+
+func best_for(track: int) -> float:
+	return best_times.get(track, 0.0)
 
 func format_time(t: float) -> String:
 	if t <= 0.0:
@@ -58,7 +63,11 @@ func save_data() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("settings", "quality", quality)
 	cfg.set_value("settings", "fps_cap", fps_cap)
-	cfg.set_value("records", "best_time", best_time)
+	for k in best_times:
+		cfg.set_value("records", "track_%d" % k, best_times[k])
+	cfg.set_value("selection", "car", selected_car)
+	cfg.set_value("selection", "track", selected_track)
+	cfg.set_value("selection", "difficulty", difficulty)
 	cfg.save(SAVE_PATH)
 
 func load_data() -> void:
@@ -67,4 +76,10 @@ func load_data() -> void:
 		return
 	quality = clampi(int(cfg.get_value("settings", "quality", 1)), 0, 2)
 	fps_cap = 30 if int(cfg.get_value("settings", "fps_cap", 60)) == 30 else 60
-	best_time = float(cfg.get_value("records", "best_time", 0.0))
+	for k in 3:
+		var v := float(cfg.get_value("records", "track_%d" % k, 0.0))
+		if v > 0.0:
+			best_times[k] = v
+	selected_car = clampi(int(cfg.get_value("selection", "car", 0)), 0, 5)
+	selected_track = clampi(int(cfg.get_value("selection", "track", 0)), 0, 2)
+	difficulty = clampi(int(cfg.get_value("selection", "difficulty", 1)), 0, 2)

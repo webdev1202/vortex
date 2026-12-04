@@ -23,6 +23,10 @@ var countdown_frac := 0.0
 var go_timer := 0.0
 var paused := false
 var results: Dictionary = {}
+var place := 1
+var field := 6
+var map_pts := PackedVector2Array()
+var map_dots: Array = []
 
 var _touch := {}
 var _r := {}
@@ -78,11 +82,14 @@ func _layout() -> void:
 		"menu": Rect2(cx, s.y * 0.34 + (bh + 16) * 2, bw, bh),
 	}
 	_ov_res = {
-		"retry": Rect2(s.x * 0.5 - bw - 12, s.y * 0.76, bw, bh),
-		"menu": Rect2(s.x * 0.5 + 12, s.y * 0.76, bw, bh),
+		"retry": Rect2(s.x * 0.5 - bw - 12, s.y * 0.79, bw, bh),
+		"menu": Rect2(s.x * 0.5 + 12, s.y * 0.79, bw, bh),
 	}
 	for id in ["resume", "retry", "menu"]:
 		_sb_idle["ov_" + id] = _style(BLUE, false, 12)
+
+func set_map(p: PackedVector2Array) -> void:
+	map_pts = p
 
 func set_paused(p: bool) -> void:
 	paused = p
@@ -196,6 +203,23 @@ func _draw() -> void:
 	_text(_fmt(race_time), Vector2(m, m + 84), 50, Color.WHITE)
 	if last_lap > 0.0:
 		_text("LAST  " + _fmt(last_lap), Vector2(m, m + 118), 22, Color(0.6, 0.7, 0.85))
+	_text("POS %d/%d" % [place, field], Vector2(m, m + 168), 40, ORANGE if place == 1 else Color.WHITE)
+
+	# Minimap
+	if map_pts.size() > 2:
+		var mr := Rect2(s.x - m - s.y * 0.1 - 14.0 - 150.0, m, 150.0, 150.0)
+		var bg := StyleBoxFlat.new()
+		bg.bg_color = Color(0.0, 0.02, 0.05, 0.55)
+		bg.set_corner_radius_all(10)
+		draw_style_box(bg, mr)
+		var inner := mr.grow(-12.0)
+		var poly := PackedVector2Array()
+		for q in map_pts:
+			poly.append(inner.position + q * inner.size)
+		draw_polyline(poly, Color(1, 1, 1, 0.35), 3.0, true)
+		for dd in map_dots:
+			var c: Vector2 = inner.position + (dd[0] as Vector2) * inner.size
+			draw_circle(c, 7.0 if dd[2] else 4.5, Color.WHITE if dd[2] else dd[1])
 
 	# Speedometer gauge
 	var gc := Vector2(cx, s.y - m - 95.0)
@@ -224,15 +248,26 @@ func _draw() -> void:
 
 	if not results.is_empty():
 		draw_rect(Rect2(Vector2.ZERO, s), Color(0, 0, 0, 0.55))
-		_panel(Rect2(s.x * 0.28, s.y * 0.08, s.x * 0.44, s.y * 0.8))
-		_ctext("RACE COMPLETE", cx, s.y * 0.18, 44, BLUE)
-		_ctext(_fmt(results["total"]), cx, s.y * 0.31, 72, Color.WHITE)
+		var pr := Rect2(s.x * 0.24, s.y * 0.05, s.x * 0.52, s.y * 0.86)
+		_panel(pr)
+		_ctext("RACE COMPLETE  -  " + String(results["track"]), cx, s.y * 0.13, 30, BLUE)
+		var rp: int = results["pos"]
+		_ctext("POSITION %d / %d" % [rp, results["field"]], cx, s.y * 0.24, 56, ORANGE if rp == 1 else Color.WHITE)
+		_ctext("TIME %s     BEST LAP %s" % [_fmt(results["total"]), _fmt(results["best"])], cx, s.y * 0.31, 24, Color(0.8, 0.88, 1.0))
 		if results["record"]:
-			_ctext("NEW BEST TIME!", cx, s.y * 0.38, 28, ORANGE)
-		var laps: Array = results["laps"]
-		for i in laps.size():
-			var best: bool = is_equal_approx(laps[i], results["best"])
-			_ctext("LAP %d    %s" % [i + 1, _fmt(laps[i])], cx, s.y * 0.47 + i * 38, 28, ORANGE if best else Color(0.8, 0.88, 1.0))
+			_ctext("NEW BEST TIME!", cx, s.y * 0.36, 22, ORANGE)
+		var rows: Array = results["rows"]
+		var x0 := pr.position.x + 36.0
+		var iw := pr.size.x - 72.0
+		for i in rows.size():
+			var row: Dictionary = rows[i]
+			var y := s.y * 0.44 + i * 38.0
+			if row["player"]:
+				draw_rect(Rect2(x0 - 12.0, y - 26.0, iw + 24.0, 34.0), Color(BLUE.r, BLUE.g, BLUE.b, 0.3))
+			var col := Color.WHITE if row["player"] else Color(0.8, 0.88, 1.0)
+			_text("%d" % row["pos"], Vector2(x0, y), 24, col)
+			_text(row["name"], Vector2(x0 + 40.0, y), 24, col)
+			_text(row["time"], Vector2(x0, y), 24, col, HORIZONTAL_ALIGNMENT_RIGHT, iw)
 		_ovbtn("retry", _ov_res["retry"], "RETRY")
 		_ovbtn("menu", _ov_res["menu"], "MAIN MENU")
 	elif paused:

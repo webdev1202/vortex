@@ -25,6 +25,29 @@ func _initialize() -> void:
 	btns[1].pressed.emit()
 	if gs.fps_cap == f0:
 		return fail("fps did not change")
+	menu._open_setup(true)
+	await process_frame
+	var kids: Array = menu.modal_buttons.get_children()
+	var setup_btns: Array = []
+	for k in kids:
+		if k is Button:
+			setup_btns.append(k)
+	if setup_btns.size() != 5:
+		return fail("setup buttons: %d" % setup_btns.size())
+	var c0: int = gs.selected_car
+	setup_btns[0].pressed.emit()
+	if gs.selected_car == c0 or not setup_btns[0].text.contains("CAR"):
+		return fail("car select")
+	var t0: int = gs.selected_track
+	setup_btns[1].pressed.emit()
+	if gs.selected_track == t0:
+		return fail("track select")
+	var d0: int = gs.difficulty
+	setup_btns[2].pressed.emit()
+	if gs.difficulty == d0:
+		return fail("difficulty select")
+	menu._open_setup(false)
+	await process_frame
 	menu._open_credits()
 	menu._soon("GARAGE", "Phase 3")
 	menu._refresh_profile()
@@ -59,6 +82,8 @@ func _initialize() -> void:
 	if hud.paused:
 		return fail("resume")
 	root.get_tree().paused = false
+	gs.selected_car = 0
+	gs.selected_track = 0
 	# countdown shows 3 then GO
 	race.step(0.016)
 	if hud.countdown_value != 3:

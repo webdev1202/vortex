@@ -2,15 +2,19 @@
 Premium 3D arcade racing for Android. Developed by Vayora Ltd, published by Vayora Gaming.
 Godot 4.3 · GDScript · Mobile renderer · landscape.
 
-## Phase 1 (this build)
-Main menu (3D car, animated camera) · Quick Race · 1 car (VX-1 Apex) · 1 track (Neon Metropolis) ·
-arcade driving, drift, nitro · chase camera · touch controls · countdown · checkpoints · 3 laps ·
-results · pause · Low/Medium/High graphics · 30/60 FPS · best time saved.
-Menu buttons for Career, Garage, Events, Car Collection show "arrives in Phase N".
+## Status
+**Phase 1** - menu, driving, nitro, drift, touch controls, chase camera, countdown, laps, results.
+**Phase 2** - 5 AI opponents (3 difficulties), 3 tracks (Neon Metropolis, Coastal Velocity, Desert Storm),
+6 original cars with different stats and shapes, Quick Race setup (car / track / difficulty), race position,
+minimap, full standings table, car-to-car collisions, Car Collection viewer.
+Not yet: Career, Garage, upgrades, Events, Time Trial (Phase 3); audio, bridges, polish (Phase 4).
 
 ## Controls
 Touch: left/right arrows (steer), GAS, BRAKE, NITRO, pause. Hold BRAKE + steer at speed to drift.
 Keyboard (testing): arrows/WASD, Space = nitro.
+
+## Updating from your phone
+Upload `phaseN.patch` to the repo root. The workflow applies it, commits it and builds the APK.
 
 ## Folder layout
 project.godot · export_presets.cfg · scenes/{menus,racing} · scripts/{gameplay,vehicles,menus,systems,ui} ·

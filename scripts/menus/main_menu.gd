@@ -2,6 +2,8 @@ extends Node3D
 ## Main menu: 3D showcase (car on a turntable, sweeping camera) + code-built UI.
 
 const CarBuilder = preload("res://scripts/vehicles/car_builder.gd")
+const CarDefs = preload("res://scripts/systems/car_defs.gd")
+const TrackDefs = preload("res://scripts/systems/track_defs.gd")
 const BLUE := Color(0.1, 0.65, 1.0)
 
 var cam: Camera3D
@@ -90,8 +92,7 @@ func _build_scene() -> void:
 		bar.position = Vector3(-12.0 + i * 4.0, bm.size.y * 0.5, -14.0)
 		add_child(bar)
 
-	car = CarBuilder.build(GameState.car_color)
-	add_child(car)
+	_set_showroom_car()
 
 	var key := SpotLight3D.new()
 	key.position = Vector3(6, 9, 6)
@@ -136,7 +137,8 @@ func _make_btn(text: String, primary: bool, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
 	_style_btn(b, primary)
-	b.pressed.connect(cb)
+	if cb.is_valid():
+		b.pressed.connect(cb)
 	return b
 
 func _label(text: String, size: int, col: Color, outline := 0) -> Label:
@@ -182,11 +184,11 @@ func _build_ui() -> void:
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 10)
 	col.add_child(gap)
-	col.add_child(_make_btn("QUICK RACE", true, _start_race))
+	col.add_child(_make_btn("QUICK RACE", true, _open_setup.bind(true)))
 	col.add_child(_make_btn("CAREER", false, _soon.bind("CAREER", "Phase 3")))
 	col.add_child(_make_btn("GARAGE", false, _soon.bind("GARAGE", "Phase 3")))
 	col.add_child(_make_btn("EVENTS", false, _soon.bind("EVENTS", "Phase 3")))
-	col.add_child(_make_btn("CAR COLLECTION", false, _soon.bind("CAR COLLECTION", "Phase 2")))
+	col.add_child(_make_btn("CAR COLLECTION", false, _open_setup.bind(false)))
 	col.add_child(_make_btn("SETTINGS", false, _open_settings))
 	col.add_child(_make_btn("CREDITS", false, _open_credits))
 
@@ -253,7 +255,8 @@ func _build_ui() -> void:
 	fl.add_child(fade)
 
 func _refresh_profile() -> void:
-	profile_label.text = "PLAYER 01\nBEST RACE  " + GameState.format_time(GameState.best_time)
+	var t: Dictionary = TrackDefs.TRACKS[GameState.selected_track]
+	profile_label.text = "PLAYER 01\n%s\nBEST  %s" % [t["name"], GameState.format_time(GameState.best_for(GameState.selected_track))]
 
 func _soon(title: String, phase: String) -> void:
 	toast.text = "%s arrives in %s" % [title, phase]
@@ -265,6 +268,8 @@ func _soon(title: String, phase: String) -> void:
 func _show_modal(title: String, body: String) -> void:
 	modal_title.text = title
 	modal_body.text = body
+	modal_body.visible = true
+	modal.position = Vector2(440, 150)
 	for c in modal_buttons.get_children():
 		c.queue_free()
 	modal.visible = true
@@ -294,6 +299,78 @@ func _open_settings() -> void:
 	modal_buttons.add_child(gfx)
 	modal_buttons.add_child(fps)
 	modal_buttons.add_child(_make_btn("BACK", true, func(): modal.visible = false))
+
+func _set_showroom_car() -> void:
+	var rot := 0.0
+	if car != null:
+		rot = car.rotation.y
+		car.queue_free()
+	var d: Dictionary = CarDefs.CARS[GameState.selected_car]
+	car = CarBuilder.build(d["color"], d["style"])
+	car.rotation.y = rot
+	add_child(car)
+
+func _open_setup(race_mode: bool) -> void:
+	_show_modal("QUICK RACE" if race_mode else "CAR COLLECTION", "")
+	modal.position = Vector2(390, 20)
+	modal_body.visible = false
+	var car_btn := _make_btn("", false, Callable())
+	var tag := _label("", 18, Color(0.6, 0.7, 0.85))
+	var bars := {}
+	modal_buttons.add_child(car_btn)
+	modal_buttons.add_child(tag)
+	for key in ["SPEED", "ACCEL", "HANDLING", "NITRO"]:
+		var row := HBoxContainer.new()
+		var lbl := _label(key, 16, Color(0.8, 0.88, 1.0))
+		lbl.custom_minimum_size = Vector2(110, 0)
+		var bar := ProgressBar.new()
+		bar.min_value = 0.0
+		bar.max_value = 1.0
+		bar.show_percentage = false
+		bar.custom_minimum_size = Vector2(240, 16)
+		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(lbl)
+		row.add_child(bar)
+		modal_buttons.add_child(row)
+		bars[key] = bar
+	var track_btn := _make_btn("", false, Callable())
+	var track_sub := _label("", 16, Color(0.6, 0.7, 0.85))
+	var diff_btn := _make_btn("", false, Callable())
+	if race_mode:
+		modal_buttons.add_child(track_btn)
+		modal_buttons.add_child(track_sub)
+		modal_buttons.add_child(diff_btn)
+	var refresh := func():
+		var d: Dictionary = CarDefs.CARS[GameState.selected_car]
+		car_btn.text = "CAR:  " + d["name"]
+		tag.text = d["tag"]
+		var sb := CarDefs.stat_bars(d)
+		for k in sb:
+			bars[k].value = sb[k]
+		var t: Dictionary = TrackDefs.TRACKS[GameState.selected_track]
+		track_btn.text = "TRACK:  " + t["name"]
+		track_sub.text = "%s  -  %d laps" % [t["sub"], t["laps"]]
+		diff_btn.text = "DIFFICULTY:  " + TrackDefs.DIFFICULTY[GameState.difficulty]
+		_set_showroom_car()
+		_refresh_profile()
+	car_btn.pressed.connect(func():
+		GameState.selected_car = (GameState.selected_car + 1) % CarDefs.CARS.size()
+		GameState.save_data()
+		refresh.call())
+	track_btn.pressed.connect(func():
+		GameState.selected_track = (GameState.selected_track + 1) % TrackDefs.TRACKS.size()
+		GameState.save_data()
+		refresh.call())
+	diff_btn.pressed.connect(func():
+		GameState.difficulty = (GameState.difficulty + 1) % 3
+		GameState.save_data()
+		refresh.call())
+	if race_mode:
+		modal_buttons.add_child(_make_btn("START RACE", true, _start_race))
+	modal_buttons.add_child(_make_btn("BACK", false, func():
+		modal.visible = false
+		modal_body.visible = true))
+	refresh.call()
 
 func _start_race() -> void:
 	if _starting:
