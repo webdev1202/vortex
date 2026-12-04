@@ -1,0 +1,95 @@
+name: Android build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: "4.3"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      # Phone-friendly bootstrap: upload VortexRacing.zip to the repo root once,
+      # this step unpacks it and commits the project files.
+      - name: Unpack uploaded zip (first run only)
+        run: |
+          if [ -f VortexRacing.zip ] && [ ! -f project.godot ]; then
+            unzip -oq VortexRacing.zip -d /tmp/unz
+            cp -r /tmp/unz/VortexRacing/. .
+            rm -f VortexRacing.zip
+            git config user.name "github-actions"
+            git config user.email "actions@github.com"
+            git add -A
+            git reset -q -- .github 2>/dev/null || true
+            git commit -m "Add VORTEX RACING project (Phase 1)"
+            git push
+          fi
+          if [ ! -f project.godot ]; then
+            echo "No project.godot yet - upload VortexRacing.zip and run again."
+            echo "SKIP=1" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/setup-java@v4
+        if: env.SKIP != '1'
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Godot and export templates
+        if: env.SKIP != '1'
+        run: |
+          BASE=https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable
+          curl -sL -o godot.zip $BASE/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
+          curl -sL -o templates.tpz $BASE/Godot_v${GODOT_VERSION}-stable_export_templates.tpz
+          unzip -q godot.zip
+          sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+          mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          unzip -q templates.tpz -d /tmp/tpl
+          mv /tmp/tpl/templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
+
+      - name: Android SDK and debug keystore
+        if: env.SKIP != '1'
+        run: |
+          SDK=${ANDROID_HOME:-/usr/local/lib/android/sdk}
+          yes | $SDK/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+          $SDK/cmdline-tools/latest/bin/sdkmanager "platform-tools" "build-tools;34.0.0" "platforms;android-34" "cmake;3.10.2.4988404" > /dev/null
+          keytool -genkeypair -v -keystore $HOME/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" > /dev/null
+          mkdir -p ~/.config/godot
+          cat > ~/.config/godot/editor_settings-${GODOT_VERSION}.tres <<EOT
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$SDK"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$HOME/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOT
+
+      - name: Import project and run tests
+        if: env.SKIP != '1'
+        run: |
+          godot --headless --import || true
+          godot --headless -s res://tests/smoke_test.gd
+          godot --headless -s res://tests/ui_test.gd
+
+      - name: Export debug APK
+        if: env.SKIP != '1'
+        run: |
+          mkdir -p build
+          godot --headless --export-debug "Android" build/VortexRacing-debug.apk
+          ls -la build
+
+      - uses: actions/upload-artifact@v4
+        if: env.SKIP != '1'
+        with:
+          name: VortexRacing-debug-apk
+          path: build/VortexRacing-debug.apk
