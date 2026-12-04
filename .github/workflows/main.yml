@@ -37,6 +37,27 @@ jobs:
             echo "SKIP=1" >> "$GITHUB_ENV"
           fi
 
+      # Updates: upload a phaseN.patch file to the repo root. This step applies
+      # it (only the changed lines), commits, and removes the patch file.
+      - name: Apply uploaded update patch
+        run: |
+          shopt -s nullglob
+          for p in phase*.patch; do
+            echo "Found $p"
+            git config user.name "github-actions"
+            git config user.email "actions@github.com"
+            if git apply --reverse --check "$p" 2>/dev/null; then
+              echo "$p is already applied - removing it."
+            else
+              git apply --index --whitespace=nowarn "$p" || { echo "::error::Could not apply $p. Files it changes were edited after the last build. Tell Claude which files you edited."; exit 1; }
+            fi
+            git rm -q -f --cached "$p" 2>/dev/null || true
+            rm -f "$p"
+            git add -A
+            git commit -m "Apply $p" || true
+            git push || echo "Could not push (non-fatal, build continues)."
+          done
+
       - uses: actions/setup-java@v5
         if: env.SKIP != '1'
         with:
@@ -69,6 +90,7 @@ jobs:
           ln -sf "$(command -v zipalign)" "$SDK/build-tools/34.0.0/zipalign"
           printf '#!/bin/sh\n' > "$SDK/cmdline-tools/latest/bin/sdkmanager"
           chmod +x "$SDK/cmdline-tools/latest/bin/sdkmanager"
+          rm -f "$HOME/debug.keystore"
           keytool -genkeypair -keystore "$HOME/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" > /dev/null
           mkdir -p "$HOME/.config/godot"
           {
@@ -90,6 +112,7 @@ jobs:
       - name: Run tests
         if: env.SKIP != '1'
         continue-on-error: true
+        timeout-minutes: 15
         run: |
           godot --headless --path . -s res://tests/smoke_test.gd
           godot --headless --path . -s res://tests/ui_test.gd
