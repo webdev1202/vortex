@@ -22,11 +22,39 @@ const CARS := [
 		"style": {"len": 4.8, "wid": 2.1, "hh": 0.5, "cab": 1.8, "wing": 2, "glow": Color(0.2, 1.0, 0.4)}},
 ]
 
+## Price to unlock each car in the Garage (index-aligned with CARS). Career
+## events also hand out some cars for free.
+const PRICES := [0, 9000, 30000, 20000, 12000, 25000]
+
+const PAINTS := [
+	{"name": "FACTORY", "color": Color(0, 0, 0)},
+	{"name": "ARCTIC", "color": Color(0.9, 0.92, 0.96)},
+	{"name": "CRIMSON", "color": Color(0.85, 0.08, 0.15)},
+	{"name": "COBALT", "color": Color(0.08, 0.25, 0.9)},
+	{"name": "VOLT", "color": Color(0.72, 0.95, 0.1)},
+	{"name": "MAGENTA", "color": Color(0.9, 0.12, 0.6)},
+	{"name": "ONYX", "color": Color(0.05, 0.05, 0.07)},
+	{"name": "SUNSET", "color": Color(1.0, 0.45, 0.08)},
+]
+
+## Stats with upgrade levels applied. up = {"engine": n, "handling": n, "nitro": n}.
+static func effective(d: Dictionary, up: Dictionary) -> Dictionary:
+	var e := d.duplicate(true)
+	var en := int(up.get("engine", 0))
+	var ha := int(up.get("handling", 0))
+	var ni := int(up.get("nitro", 0))
+	e["max_speed"] = float(d["max_speed"]) + 1.2 * en
+	e["accel"] = float(d["accel"]) + 1.6 * en
+	e["turn"] = float(d["turn"]) + 0.07 * ha
+	e["grip"] = float(d["grip"]) + 0.35 * ha
+	e["nitro"] = float(d["nitro"]) + 14.0 * ni
+	return e
+
 ## 0..1 bar values for the UI.
 static func stat_bars(d: Dictionary) -> Dictionary:
 	return {
-		"SPEED": clampf((float(d["max_speed"]) - 54.0) / 14.0, 0.05, 1.0),
-		"ACCEL": clampf((float(d["accel"]) - 18.0) / 14.0, 0.05, 1.0),
-		"HANDLING": clampf((float(d["turn"]) * 0.5 + float(d["grip"]) * 0.1 - 1.4) / 0.9, 0.05, 1.0),
-		"NITRO": clampf((float(d["nitro"]) - 70.0) / 80.0, 0.05, 1.0),
+		"SPEED": clampf((float(d["max_speed"]) - 54.0) / 20.0, 0.05, 1.0),
+		"ACCEL": clampf((float(d["accel"]) - 18.0) / 22.0, 0.05, 1.0),
+		"HANDLING": clampf((float(d["turn"]) * 0.5 + float(d["grip"]) * 0.1 - 1.4) / 1.2, 0.05, 1.0),
+		"NITRO": clampf((float(d["nitro"]) - 70.0) / 140.0, 0.05, 1.0),
 	}

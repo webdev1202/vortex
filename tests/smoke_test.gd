@@ -103,6 +103,7 @@ func run_track(t: int, car_idx: int, diff: int, laps: int) -> bool:
 	return true
 
 func _initialize() -> void:
+	await process_frame  # autoload ready
 	gs = root.get_node("GameState")
 	if not await run_track(0, 0, 1, 3):
 		return

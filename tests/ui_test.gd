@@ -6,7 +6,10 @@ func fail(msg: String) -> void:
 	quit(1)
 
 func _initialize() -> void:
+	await process_frame  # autoload ready
 	var gs = root.get_node("GameState")
+	gs.reset_progress()
+	gs.owned = [true, true, true, true, true, true]
 	var menu = load("res://scenes/menus/main_menu.tscn").instantiate()
 	root.add_child(menu)
 	await process_frame

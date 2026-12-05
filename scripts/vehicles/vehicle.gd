@@ -59,7 +59,7 @@ func apply_def(d: Dictionary) -> void:
 	nitro_capacity = d["nitro"]
 	nitro = nitro_capacity
 
-func setup(paint: Color, trk, def: Dictionary = {}) -> void:
+func setup(paint: Color, trk, def: Dictionary = {}, fx := true) -> void:
 	track = trk
 	if not def.is_empty():
 		apply_def(def)
@@ -74,9 +74,17 @@ func setup(paint: Color, trk, def: Dictionary = {}) -> void:
 	_smoke_l = _make_puff(Vector3(wl.x, 0.25, wl.z), Color(0.85, 0.85, 0.9), 0.9, 36, 1.0, 2.5, 1.6, 0.6)
 	_smoke_r = _make_puff(Vector3(wr.x, 0.25, wr.z), Color(0.85, 0.85, 0.9), 0.9, 36, 1.0, 2.5, 1.6, 0.6)
 	_flame = _make_puff(Vector3(0, 0.55, rear_z + 0.15), Color(0.35, 0.75, 1.0), 0.28, 40, 9.0, 13.0, 0.5, 0.0)
-	add_child(_smoke_l)
-	add_child(_smoke_r)
-	add_child(_flame)
+	if fx:
+		add_child(_smoke_l)
+		add_child(_smoke_r)
+		add_child(_flame)
+	else:
+		_smoke_l.free()
+		_smoke_r.free()
+		_flame.free()
+		_smoke_l = null
+		_smoke_r = null
+		_flame = null
 
 func _make_puff(pos: Vector3, col: Color, life: float, amt: int, vmin: float, vmax: float, sz: float, up: float) -> CPUParticles3D:
 	var p := CPUParticles3D.new()

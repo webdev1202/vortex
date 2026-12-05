@@ -9,6 +9,7 @@ const Hud = preload("res://scripts/ui/hud.gd")
 const TrackDefs = preload("res://scripts/systems/track_defs.gd")
 const CarDefs = preload("res://scripts/systems/car_defs.gd")
 const AIDriver = preload("res://scripts/ai/ai_driver.gd")
+const CareerDefs = preload("res://scripts/systems/career_defs.gd")
 
 enum State { COUNTDOWN, RACING, FINISHED }
 
@@ -17,6 +18,7 @@ const AI_NAMES := ["VEGA", "RYKER", "MAKO", "SABLE", "ORION", "JETT"]
 
 var test_mode := false          # used by tests (manual stepping, no real input)
 var laps_override := 0
+var cfg: Dictionary = {}        # mode, track, laps, car, skill, ai_level, event, name
 var state := State.COUNTDOWN
 var total_laps := 3
 var race_time := 0.0
@@ -37,8 +39,9 @@ var _cam_dir := Vector3(0, 0, -1)
 var _shake := 0.0
 
 func _ready() -> void:
-	track_def = TrackDefs.TRACKS[GameState.selected_track]
-	total_laps = laps_override if laps_override > 0 else int(track_def["laps"])
+	cfg = GameState.race_cfg if not GameState.race_cfg.is_empty() else GameState.cfg_quick()
+	track_def = TrackDefs.TRACKS[cfg["track"]]
+	total_laps = laps_override if laps_override > 0 else int(cfg["laps"])
 	_build_environment(track_def)
 	track = Track.new()
 	add_child(track)
@@ -60,7 +63,7 @@ func _ready() -> void:
 	if test_mode:
 		set_physics_process(false)
 
-func _make_racer(def: Dictionary, nm: String, is_player: bool, slot: int, skill: float) -> Dictionary:
+func _make_racer(def: Dictionary, car_idx: int, nm: String, is_player: bool, slot: int, skill: float) -> Dictionary:
 	var n: int = track.count
 	var row := slot / 2
 	var col := slot % 2
@@ -68,10 +71,10 @@ func _make_racer(def: Dictionary, nm: String, is_player: bool, slot: int, skill:
 	var lat: float = (-0.4 if col == 0 else 0.4) * track.half_width * 0.8
 	var v := Vehicle.new()
 	add_child(v)
-	v.setup(def["color"], track, def)
+	v.setup(def["color"], track, def, is_player)
 	v.place(track.pts[idx] + track.rights[idx] * lat, track.yaw_at(idx), idx)
 	var r := {
-		"car": v, "ai": null, "name": nm, "player": is_player, "color": def["color"],
+		"car": v, "ai": null, "name": nm, "player": is_player, "color": def["color"], "car_idx": car_idx,
 		"lap": 1, "next_cp": 1, "prog": float(idx - n), "last_idx": idx,
 		"finished": false, "finish_time": 0.0, "lap_times": [], "lap_start": 0.0,
 	}
@@ -86,22 +89,23 @@ func _make_racer(def: Dictionary, nm: String, is_player: bool, slot: int, skill:
 	return r
 
 func _spawn_racers() -> void:
+	var is_tt: bool = cfg["mode"] == "tt"
 	var rng := RandomNumberGenerator.new()
-	rng.seed = GameState.selected_track * 100 + GameState.difficulty * 10 + GameState.selected_car
-	var base: float = TrackDefs.AI_SKILL[GameState.difficulty]
-	var others: Array = []
-	for i in CarDefs.CARS.size():
-		if i != GameState.selected_car:
-			others.append(i)
-	var slots: Array = []
-	for s in 6:
-		if s != PLAYER_SLOT:
-			slots.append(s)
-	for k in others.size():
-		var d: Dictionary = CarDefs.CARS[others[k]]
-		var sk := base + rng.randf_range(-0.025, 0.025)
-		racers.append(_make_racer(d, AI_NAMES[k], false, slots[k], sk))
-	player_r = _make_racer(CarDefs.CARS[GameState.selected_car], "YOU", true, PLAYER_SLOT, 1.0)
+	rng.seed = int(cfg["track"]) * 100 + int(cfg["event"]) * 7 + int(cfg["car"])
+	if not is_tt:
+		var others: Array = []
+		for i in CarDefs.CARS.size():
+			if i != int(cfg["car"]):
+				others.append(i)
+		var slots: Array = []
+		for sl in 6:
+			if sl != PLAYER_SLOT:
+				slots.append(sl)
+		for k in others.size():
+			var d: Dictionary = GameState.ai_def(others[k], int(cfg["ai_level"]))
+			var sk := float(cfg["skill"]) + rng.randf_range(-0.025, 0.025)
+			racers.append(_make_racer(d, others[k], AI_NAMES[k], false, slots[k], sk))
+	player_r = _make_racer(GameState.effective_def(int(cfg["car"])), int(cfg["car"]), "YOU", true, 0 if is_tt else PLAYER_SLOT, 1.0)
 	racers.append(player_r)
 	car = player_r["car"]
 	car.collided.connect(func(s: float): _shake = maxf(_shake, s))
@@ -120,7 +124,7 @@ func _build_environment(t: Dictionary) -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_energy = t["ambient"]
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.glow_enabled = GameState.quality > 0
+	env.glow_enabled = GameState.quality >= 2
 	env.glow_intensity = t["glow"]
 	env.fog_enabled = true
 	env.fog_light_color = t["fog"]
@@ -132,7 +136,7 @@ func _build_environment(t: Dictionary) -> void:
 	sun.rotation_degrees = t["sun_rot"]
 	sun.light_color = t["sun"]
 	sun.light_energy = t["sun_energy"]
-	sun.shadow_enabled = GameState.quality >= 1
+	sun.shadow_enabled = false   # nothing casts shadows; skip the empty shadow pass
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = 90.0
 	add_child(sun)
@@ -174,10 +178,17 @@ void fragment() {
 	l2.add_child(hud)
 	hud.total_laps = total_laps
 	hud.field = racers.size()
+	hud.tt = cfg["mode"] == "tt"
+	hud.best_text = GameState.format_time(GameState.tt_for(cfg["track"]))
 	hud.set_map(_minimap_points())
 	hud.pause_changed.connect(func(p: bool): get_tree().paused = p)
 	hud.retry_requested.connect(func():
 		get_tree().paused = false
+		get_tree().reload_current_scene())
+	hud.next_requested.connect(func():
+		get_tree().paused = false
+		var nxt: int = int(cfg["event"]) + 1
+		GameState.race_cfg = GameState.cfg_career(nxt)
 		get_tree().reload_current_scene())
 	hud.menu_requested.connect(func():
 		get_tree().paused = false
@@ -356,32 +367,50 @@ func _finish_race() -> void:
 	var best := 99999.0
 	for t in player_r["lap_times"]:
 		best = minf(best, t)
-	var rec := GameState.register_time(GameState.selected_track, player_r["finish_time"])
-	var rows: Array = []
+	var total: float = player_r["finish_time"]
 	var list := standings()
+	var pos := list.find(player_r) + 1
+	var is_tt: bool = cfg["mode"] == "tt"
+	var reward: Dictionary = GameState.award(cfg, pos, total)
+	var rows: Array = []
 	var n: int = track.count
-	for k in list.size():
-		var r: Dictionary = list[k]
-		var txt := ""
-		if r["finished"]:
-			txt = _fmt(r["finish_time"])
+	if not is_tt:
+		for k in list.size():
+			var r: Dictionary = list[k]
+			var txt := ""
+			if r["finished"]:
+				txt = _fmt(r["finish_time"])
+			else:
+				var remaining: float = maxf(0.0, total_laps * n - r["prog"]) * (track.length / n)
+				txt = "~" + _fmt(race_time + remaining / maxf(r["car"].vel.length(), 20.0))
+			var nm: String = r["name"]
+			if not r["player"]:
+				nm = "%s  (%s)" % [r["name"], CarDefs.CARS[r["car_idx"]]["name"]]
+			rows.append({"pos": k + 1, "name": nm, "time": txt, "player": r["player"]})
+	var lines: Array = []
+	var gold := Color(1.0, 0.75, 0.2)
+	var green := Color(0.4, 1.0, 0.6)
+	var red := Color(1.0, 0.4, 0.4)
+	var stars: int = reward["stars"]
+	if cfg["event"] >= 0:
+		if reward["success"]:
+			lines.append(["EVENT COMPLETE   " + "*".repeat(stars) + "-".repeat(3 - stars), green])
 		else:
-			var remaining: float = maxf(0.0, total_laps * n - r["prog"]) * (track.length / n)
-			txt = "~" + _fmt(race_time + remaining / maxf(r["car"].vel.length(), 20.0))
-		var nm: String = r["name"]
-		if not r["player"]:
-			nm = "%s  (%s)" % [r["name"], CarDefs.CARS[_car_index_for(r)]["name"]]
-		rows.append({"pos": k + 1, "name": nm, "time": txt, "player": r["player"]})
+			lines.append(["EVENT FAILED  -  " + ("FINISH IN THE TOP 3" if not is_tt else "BEAT THE BRONZE TIME"), red])
+	elif is_tt:
+		var medal: String = ["NO MEDAL", "BRONZE MEDAL", "SILVER MEDAL", "GOLD MEDAL"][stars]
+		lines.append([medal, gold])
+	if reward["record"]:
+		lines.append(["NEW BEST TIME!", gold])
+	if reward["credits"] > 0:
+		lines.append(["+%s CREDITS" % GameState.fmt_int(reward["credits"]), gold])
+	for nm in reward["unlocked"]:
+		lines.append(["NEW CAR UNLOCKED:  " + String(nm), green])
+	var has_next: bool = cfg["event"] >= 0 and reward["success"] and int(cfg["event"]) + 1 < CareerDefs.EVENTS.size()
 	hud.results = {
-		"pos": list.find(player_r) + 1, "field": list.size(), "total": player_r["finish_time"],
-		"best": best, "record": rec, "rows": rows, "track": track_def["name"],
+		"pos": pos, "field": list.size(), "total": total, "best": best, "tt": is_tt,
+		"rows": rows, "track": track_def["name"], "lines": lines, "next": has_next,
 	}
-
-func _car_index_for(r: Dictionary) -> int:
-	for i in CarDefs.CARS.size():
-		if CarDefs.CARS[i]["color"] == r["color"]:
-			return i
-	return 0
 
 func _update_camera(delta: float) -> void:
 	var fwd := Vector3(-sin(car.yaw), 0.0, -cos(car.yaw))

@@ -7,7 +7,9 @@ Godot 4.3 · GDScript · Mobile renderer · landscape.
 **Phase 2** - 5 AI opponents (3 difficulties), 3 tracks (Neon Metropolis, Coastal Velocity, Desert Storm),
 6 original cars with different stats and shapes, Quick Race setup (car / track / difficulty), race position,
 minimap, full standings table, car-to-car collisions, Car Collection viewer.
-Not yet: Career, Garage, upgrades, Events, Time Trial (Phase 3); audio, bridges, polish (Phase 4).
+**Phase 3** - Career (12 events, stars, rewards, car unlocks), Garage (rotate, paint, engine/handling/nitro upgrades,
+buy cars), Time Trial with medals, credits economy, saved progress.
+Not yet: audio, bridges, final polish (Phase 4).
 
 ## Controls
 Touch: left/right arrows (steer), GAS, BRAKE, NITRO, pause. Hold BRAKE + steer at speed to drift.

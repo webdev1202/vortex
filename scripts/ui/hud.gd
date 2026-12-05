@@ -5,6 +5,7 @@ extends Control
 signal pause_changed(paused: bool)
 signal retry_requested
 signal menu_requested
+signal next_requested
 
 var steer := 0.0
 var gas := false
@@ -24,6 +25,8 @@ var go_timer := 0.0
 var paused := false
 var results: Dictionary = {}
 var place := 1
+var tt := false
+var best_text := "--:--.--"
 var field := 6
 var map_pts := PackedVector2Array()
 var map_dots: Array = []
@@ -41,11 +44,20 @@ const ORANGE := Color(1.0, 0.55, 0.1)
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_font = ThemeDB.fallback_font
-	resized.connect(_layout)
-	_layout()
+	_fit_to_viewport()
+
+## The HUD lives under a CanvasLayer, so size it from the real viewport every
+## frame it changes (rotation, different phone aspect ratios, stretch).
+func _fit_to_viewport() -> void:
+	var vs := get_viewport_rect().size
+	if vs.x < 100.0:
+		return
+	if size != vs or position != Vector2.ZERO or _r.is_empty():
+		position = Vector2.ZERO
+		size = vs
+		_layout()
 
 func _style(col: Color, active: bool, radius: int) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
@@ -85,7 +97,7 @@ func _layout() -> void:
 		"retry": Rect2(s.x * 0.5 - bw - 12, s.y * 0.79, bw, bh),
 		"menu": Rect2(s.x * 0.5 + 12, s.y * 0.79, bw, bh),
 	}
-	for id in ["resume", "retry", "menu"]:
+	for id in ["resume", "retry", "menu", "next"]:
 		_sb_idle["ov_" + id] = _style(BLUE, false, 12)
 
 func set_map(p: PackedVector2Array) -> void:
@@ -96,10 +108,23 @@ func set_paused(p: bool) -> void:
 	_touch.clear()
 	pause_changed.emit(p)
 
+func _res_rects() -> Dictionary:
+	var s := size
+	var bw := 300.0
+	var bh := 60.0
+	var gap := 16.0
+	var y := s.y * 0.83
+	if results.get("next", false):
+		var x0 := s.x * 0.5 - (bw * 3.0 + gap * 2.0) * 0.5
+		return {"retry": Rect2(x0, y, bw, bh), "menu": Rect2(x0 + bw + gap, y, bw, bh), "next": Rect2(x0 + (bw + gap) * 2.0, y, bw, bh)}
+	var x1 := s.x * 0.5 - bw - gap * 0.5
+	return {"retry": Rect2(x1, y, bw, bh), "menu": Rect2(x1 + bw + gap, y, bw, bh)}
+
 func _hit(p: Vector2) -> String:
 	if not results.is_empty():
-		for id in _ov_res:
-			if _ov_res[id].has_point(p):
+		var rr := _res_rects()
+		for id in rr:
+			if rr[id].has_point(p):
 				return id
 		return ""
 	if paused:
@@ -135,6 +160,8 @@ func _on_press(index: int, pos: Vector2) -> void:
 			set_paused(true)
 		"resume":
 			set_paused(false)
+		"next":
+			next_requested.emit()
 		"retry":
 			retry_requested.emit()
 		"menu":
@@ -143,6 +170,7 @@ func _on_press(index: int, pos: Vector2) -> void:
 			_touch[index] = id
 
 func _process(delta: float) -> void:
+	_fit_to_viewport()
 	go_timer = maxf(0.0, go_timer - delta)
 	var v := _touch.values()
 	steer = (1.0 if "right" in v else 0.0) - (1.0 if "left" in v else 0.0)
@@ -203,7 +231,10 @@ func _draw() -> void:
 	_text(_fmt(race_time), Vector2(m, m + 84), 50, Color.WHITE)
 	if last_lap > 0.0:
 		_text("LAST  " + _fmt(last_lap), Vector2(m, m + 118), 22, Color(0.6, 0.7, 0.85))
-	_text("POS %d/%d" % [place, field], Vector2(m, m + 168), 40, ORANGE if place == 1 else Color.WHITE)
+	if tt:
+		_text("BEST  " + best_text, Vector2(m, m + 168), 30, ORANGE)
+	else:
+		_text("POS %d/%d" % [place, field], Vector2(m, m + 168), 40, ORANGE if place == 1 else Color.WHITE)
 
 	# Minimap
 	if map_pts.size() > 2:
@@ -248,28 +279,37 @@ func _draw() -> void:
 
 	if not results.is_empty():
 		draw_rect(Rect2(Vector2.ZERO, s), Color(0, 0, 0, 0.55))
-		var pr := Rect2(s.x * 0.24, s.y * 0.05, s.x * 0.52, s.y * 0.86)
+		var pr := Rect2(s.x * 0.24, s.y * 0.04, s.x * 0.52, s.y * 0.9)
 		_panel(pr)
-		_ctext("RACE COMPLETE  -  " + String(results["track"]), cx, s.y * 0.13, 30, BLUE)
-		var rp: int = results["pos"]
-		_ctext("POSITION %d / %d" % [rp, results["field"]], cx, s.y * 0.24, 56, ORANGE if rp == 1 else Color.WHITE)
-		_ctext("TIME %s     BEST LAP %s" % [_fmt(results["total"]), _fmt(results["best"])], cx, s.y * 0.31, 24, Color(0.8, 0.88, 1.0))
-		if results["record"]:
-			_ctext("NEW BEST TIME!", cx, s.y * 0.36, 22, ORANGE)
+		var is_tt: bool = results.get("tt", false)
+		_ctext(("TIME TRIAL" if is_tt else "RACE COMPLETE") + "  -  " + String(results["track"]), cx, s.y * 0.11, 28, BLUE)
+		if is_tt:
+			_ctext(_fmt(results["total"]), cx, s.y * 0.24, 64, Color.WHITE)
+			_ctext("BEST LAP %s" % _fmt(results["best"]), cx, s.y * 0.30, 24, Color(0.8, 0.88, 1.0))
+		else:
+			var rp: int = results["pos"]
+			_ctext("POSITION %d / %d" % [rp, results["field"]], cx, s.y * 0.22, 52, ORANGE if rp == 1 else Color.WHITE)
+			_ctext("TIME %s     BEST LAP %s" % [_fmt(results["total"]), _fmt(results["best"])], cx, s.y * 0.285, 22, Color(0.8, 0.88, 1.0))
+		var lines: Array = results.get("lines", [])
+		for i in lines.size():
+			_ctext(lines[i][0], cx, s.y * (0.35 if not is_tt else 0.38) + i * 30.0, 24, lines[i][1])
 		var rows: Array = results["rows"]
 		var x0 := pr.position.x + 36.0
 		var iw := pr.size.x - 72.0
 		for i in rows.size():
 			var row: Dictionary = rows[i]
-			var y := s.y * 0.44 + i * 38.0
+			var y := s.y * 0.49 + i * 32.0
 			if row["player"]:
-				draw_rect(Rect2(x0 - 12.0, y - 26.0, iw + 24.0, 34.0), Color(BLUE.r, BLUE.g, BLUE.b, 0.3))
+				draw_rect(Rect2(x0 - 12.0, y - 23.0, iw + 24.0, 30.0), Color(BLUE.r, BLUE.g, BLUE.b, 0.3))
 			var col := Color.WHITE if row["player"] else Color(0.8, 0.88, 1.0)
-			_text("%d" % row["pos"], Vector2(x0, y), 24, col)
-			_text(row["name"], Vector2(x0 + 40.0, y), 24, col)
-			_text(row["time"], Vector2(x0, y), 24, col, HORIZONTAL_ALIGNMENT_RIGHT, iw)
-		_ovbtn("retry", _ov_res["retry"], "RETRY")
-		_ovbtn("menu", _ov_res["menu"], "MAIN MENU")
+			_text("%d" % row["pos"], Vector2(x0, y), 22, col)
+			_text(row["name"], Vector2(x0 + 40.0, y), 22, col)
+			_text(row["time"], Vector2(x0, y), 22, col, HORIZONTAL_ALIGNMENT_RIGHT, iw)
+		var rr := _res_rects()
+		_ovbtn("retry", rr["retry"], "RETRY")
+		_ovbtn("menu", rr["menu"], "MAIN MENU")
+		if rr.has("next"):
+			_ovbtn("next", rr["next"], "NEXT EVENT")
 	elif paused:
 		draw_rect(Rect2(Vector2.ZERO, s), Color(0, 0, 0, 0.6))
 		_ctext("PAUSED", cx, s.y * 0.26, 64, Color.WHITE)

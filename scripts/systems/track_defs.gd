@@ -4,7 +4,7 @@ extends RefCounted
 const TRACKS := [
 	{
 		"id": "neon", "name": "NEON METROPOLIS", "sub": "Futuristic city highway", "theme": "city",
-		"laps": 3, "width": 18.0, "tunnels": [[0.56, 0.63]],
+		"laps": 3, "width": 18.0, "tunnels": [[0.56, 0.63]], "medals": [90.0, 102.0, 116.0],
 		"control": [
 			Vector2(0, 0), Vector2(0, -140), Vector2(70, -240), Vector2(190, -270),
 			Vector2(300, -210), Vector2(320, -90), Vector2(250, 10), Vector2(270, 120),
@@ -17,7 +17,7 @@ const TRACKS := [
 	},
 	{
 		"id": "coast", "name": "COASTAL VELOCITY", "sub": "Scenic coastal circuit", "theme": "coast",
-		"laps": 3, "width": 20.0, "tunnels": [[0.30, 0.36]],
+		"laps": 3, "width": 20.0, "tunnels": [[0.30, 0.36]], "medals": [155.0, 173.0, 198.0],
 		"control": [
 			Vector2(0, 0), Vector2(0, -160), Vector2(-50, -300), Vector2(40, -420), Vector2(180, -470),
 			Vector2(320, -420), Vector2(380, -300), Vector2(330, -180), Vector2(400, -80), Vector2(520, -40),
@@ -31,7 +31,7 @@ const TRACKS := [
 	},
 	{
 		"id": "desert", "name": "DESERT STORM", "sub": "High-speed desert circuit", "theme": "desert",
-		"laps": 2, "width": 22.0, "tunnels": [],
+		"laps": 2, "width": 22.0, "tunnels": [], "medals": [131.0, 147.0, 168.0],
 		"control": [
 			Vector2(0, 0), Vector2(0, -300), Vector2(60, -520), Vector2(220, -640), Vector2(460, -660),
 			Vector2(640, -560), Vector2(700, -380), Vector2(640, -200), Vector2(480, -80), Vector2(520, 80),
