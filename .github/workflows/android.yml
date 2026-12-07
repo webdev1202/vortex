@@ -1,0 +1,263 @@
+name: VORTEX RACING - Full Android Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vortex-racing-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-build:
+    name: Test and Build VORTEX RACING
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      # 1. Download repository
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 2. Extract uploaded project ZIP if needed
+      - name: Locate Godot project
+        shell: bash
+        run: |
+          set -e
+
+          mkdir -p "$RUNNER_TEMP/vortex-extract"
+
+          if ! find . -name project.godot \
+            -not -path './.git/*' | grep -q .; then
+
+            for archive in "$GITHUB_WORKSPACE"/*.zip; do
+              if [ -f "$archive" ]; then
+                echo "Extracting: $archive"
+                unzip -oq "$archive" \
+                  -d "$RUNNER_TEMP/vortex-extract"
+              fi
+            done
+          fi
+
+          PROJECT_FILE=$(find \
+            "$GITHUB_WORKSPACE" \
+            "$RUNNER_TEMP/vortex-extract" \
+            -name project.godot \
+            -not -path '*/.git/*' \
+            -print -quit)
+
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "ERROR: project.godot not found"
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+          echo "Project found: $PROJECT_DIR"
+
+          test -f "$PROJECT_DIR/export_presets.cfg"
+          test -f "$PROJECT_DIR/project.godot"
+
+      # 3. Install Java
+      - name: Install Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # 4. Install Android SDK
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK components
+        shell: bash
+        run: |
+          sdkmanager --licenses || true
+
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0"
+
+      # 5. Download Godot 4.3
+      - name: Download Godot 4.3
+        shell: bash
+        run: |
+          set -e
+
+          wget -q \
+            https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip \
+            -O godot.zip
+
+          unzip -oq godot.zip -d godot-bin
+
+          chmod +x godot-bin/Godot_v4.3-stable_linux.x86_64
+
+          sudo mv \
+            godot-bin/Godot_v4.3-stable_linux.x86_64 \
+            /usr/local/bin/godot
+
+          godot --version
+
+      # 6. Install Android export templates
+      - name: Install Godot export templates
+        shell: bash
+        run: |
+          set -e
+
+          wget -q \
+            https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz \
+            -O templates.tpz
+
+          mkdir -p \
+            ~/.local/share/godot/export_templates/4.3.stable
+
+          unzip -oq templates.tpz -d templates
+
+          cp -a templates/templates/. \
+            ~/.local/share/godot/export_templates/4.3.stable/
+
+      # 7. Configure Android export
+      - name: Configure Godot Android settings
+        shell: bash
+        run: |
+          mkdir -p ~/.config/godot
+
+          cat > ~/.config/godot/editor_settings-4.tres <<EOF
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          EOF
+
+      # 8. Validate project configuration
+      - name: Validate project
+        shell: bash
+        run: |
+          set -e
+
+          grep -q 'name="Android"' \
+            "$PROJECT_DIR/export_presets.cfg"
+
+          grep -q 'architectures/arm64-v8a=true' \
+            "$PROJECT_DIR/export_presets.cfg"
+
+          grep -q 'com.vayora.vortexracing' \
+            "$PROJECT_DIR/export_presets.cfg"
+
+          echo "Android export configuration verified."
+
+      # 9. Import project resources
+      - name: Import game resources
+        run: |
+          godot --headless \
+            --editor \
+            --path "$PROJECT_DIR" \
+            --import
+
+      # 10. Progression test
+      - name: Run progression tests
+        run: |
+          godot --headless \
+            --path "$PROJECT_DIR" \
+            -s res://tests/progression_test.gd
+
+      # 11. Audio test
+      - name: Run audio tests
+        run: |
+          godot --headless \
+            --path "$PROJECT_DIR" \
+            -s res://tests/audio_test.gd
+
+      # 12. UI test
+      - name: Run UI tests
+        run: |
+          godot --headless \
+            --path "$PROJECT_DIR" \
+            -s res://tests/ui_test.gd
+
+      # 13. Racing test
+      - name: Run racing smoke tests
+        run: |
+          godot --headless \
+            --path "$PROJECT_DIR" \
+            -s res://tests/smoke_test.gd
+
+      # 14. Game modes test
+      - name: Run game mode tests
+        run: |
+          godot --headless \
+            --path "$PROJECT_DIR" \
+            -s res://tests/modes_test.gd
+
+      # 15. Difficulty test
+      - name: Run AI difficulty tests
+        run: |
+          godot --headless \
+            --path "$PROJECT_DIR" \
+            -s res://tests/difficulty_check.gd
+
+      # 16. Prepare APK directory
+      - name: Prepare Android build
+        run: |
+          mkdir -p "$PROJECT_DIR/build"
+
+      # 17. Export Android APK
+      - name: Build VORTEX RACING APK
+        shell: bash
+        run: |
+          set -e
+
+          godot --headless \
+            --path "$PROJECT_DIR" \
+            --export-debug \
+            "Android" \
+            "$PROJECT_DIR/build/VortexRacing-debug.apk"
+
+          if [ ! -s "$PROJECT_DIR/build/VortexRacing-debug.apk" ]; then
+            echo "ERROR: APK export failed"
+            exit 1
+          fi
+
+          echo "APK successfully created."
+
+          ls -lh "$PROJECT_DIR/build/VortexRacing-debug.apk"
+
+      # 18. Verify APK package
+      - name: Verify APK
+        run: |
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" \
+            dump badging \
+            "$PROJECT_DIR/build/VortexRacing-debug.apk"
+
+      # 19. Upload APK
+      - name: Upload VORTEX RACING APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: VortexRacing-Android-v0.5.0
+          path: ${{ env.PROJECT_DIR }}/build/VortexRacing-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      # 20. Build summary
+      - name: Build summary
+        if: always()
+        run: |
+          echo "## VORTEX RACING Android Build" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Version: 0.5.0" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Version code: 50" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Package: com.vayora.vortexracing" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Architecture: ARM64" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Engine: Godot 4.3" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Build: Android Debug APK" >> "$GITHUB_STEP_SUMMARY"
+
